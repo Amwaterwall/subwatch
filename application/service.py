@@ -1,9 +1,24 @@
-"""Application Layer: orchestrates data loading and detection."""
-from data.csv_handler import load_transactions
-from domain.detector import detect_subscriptions
+"""Application Layer
+
+Orchestrates the use cases.
+Calls the Data layer to load data and the Domain layer to run detection.
+Keeps the User layer thin.
+"""
+
+from pathlib import Path
+
+from data.csv_handler import load_transactions, save_results
+from domain.detector import detect_recurring
 
 
 class SubscriptionService:
-    def find_subscriptions(self, csv_path):
+    def detect_from_csv(
+        self,
+        csv_path: str | Path,
+        min_occurrences: int = 3,
+    ) -> list[dict]:
         transactions = load_transactions(csv_path)
-        return detect_subscriptions(transactions)
+        return detect_recurring(transactions, min_occurrences=min_occurrences)
+
+    def save_results(self, results: list[dict], output_path: str | Path) -> None:
+        save_results(results, output_path)

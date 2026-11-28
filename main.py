@@ -1,6 +1,7 @@
-"""subwatch entry point. Keep this file thin: it only hands off to the CLI."""
-from user.cli import run
+"""subwatch entry point. it only hands off to the CLI."""
+"""Entry point. Delegates immediately to the User layer."""
 
+from user.cli import main
 
 if __name__ == "__main__":
-    run()
+    main()

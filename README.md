@@ -16,6 +16,8 @@ subwatch/
 ## Run
 
 ```
+python -m venv venv
+source venv/bin/activate
 pip install -r requirements.txt
 python3 main.py path/to/transactions.csv
 python3 -m pytest
