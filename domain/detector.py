@@ -22,7 +22,15 @@ KNOWN_SUBSCRIPTION_KEYWORDS = {
     "chatgpt", "openai", "claude", "anthropic",
     "gym", "planet fitness", "equinox",
     "verizon", "at&t", "t-mobile", "comcast", "xfinity",
-    "netflix.com", "spotify.com",
+}
+
+# Patterns that are almost never subscriptions
+EXCLUDE_KEYWORDS = {
+    "credit", "reward", "rewards", "refund", "return",
+    "payment from", "payment to", "transfer",
+    "pay in 4", "payin4", "pypl payin4", "installment",
+    "statement credit", "cash rewards", "cashback",
+    "atm", "withdrawal", "deposit",
 }
 
 
@@ -47,6 +55,11 @@ def _is_known_subscription(merchant: str) -> bool:
     return any(kw in m for kw in KNOWN_SUBSCRIPTION_KEYWORDS)
 
 
+def _should_exclude(merchant: str) -> bool:
+    m = merchant.lower()
+    return any(kw in m for kw in EXCLUDE_KEYWORDS)
+
+
 def detect_recurring(
     transactions: pd.DataFrame,
     min_occurrences: int = 3,
@@ -69,6 +82,10 @@ def detect_recurring(
     candidates = []
 
     for merchant_norm, group in df.groupby("merchant_norm"):
+        # Skip credits, rewards, installment plans, transfers, etc.
+        if _should_exclude(merchant_norm):
+            continue
+
         group = group.sort_values("date")
 
         # Cluster by similar amount
@@ -99,17 +116,32 @@ def detect_recurring(
         # 2. Known subscription merchant with at least 2 hits
         known_recurring = is_known and n >= 2
 
-        # 3. Relaxed: at least 2 occurrences with monthly-ish cadence
-        cadence_ok = (20 <= median_gap <= 40) or (300 <= median_gap <= 400)
+        # 3. Cadence-based (weekly, monthly, annual)
+        weekly = 5 <= median_gap <= 9 and n >= 4
+        monthly = 20 <= median_gap <= 40 and n >= 2
+        annual = 300 <= median_gap <= 400 and n >= 2
+        cadence_ok = weekly or monthly or annual
         relaxed = n >= 2 and cadence_ok
 
         if not (same_amount_recurring or known_recurring or relaxed):
             continue
 
+        # Label the cadence for display
+        if weekly:
+            cadence_label = "weekly"
+        elif annual:
+            cadence_label = "annual"
+        elif monthly:
+            cadence_label = "monthly"
+        else:
+            cadence_label = "irregular"
+
         # Confidence
         if same_amount_recurring and is_known:
             confidence = "high"
-        elif same_amount_recurring or (is_known and n >= 3):
+        elif same_amount_recurring and months_spanned >= 3:
+            confidence = "high"
+        elif is_known and n >= 3:
             confidence = "high"
         elif is_known or same_amount_recurring:
             confidence = "medium"
@@ -126,6 +158,7 @@ def detect_recurring(
             "occurrences": int(n),
             "months_seen": int(months_spanned),
             "median_days_between": int(median_gap) if median_gap else None,
+            "cadence": cadence_label,
             "last_seen": dates.max().strftime("%Y-%m-%d"),
             "confidence": confidence,
             "known_service": is_known,

@@ -21,12 +21,14 @@ def load_transactions(csv_path: str | Path) -> pd.DataFrame:
     path = Path(csv_path)
     if not path.exists():
         raise FileNotFoundError(f"CSV not found: {path}")
-    return _clean_dataframe(pd.read_csv(path))
+    df = pd.read_csv(path, on_bad_lines="skip", encoding="utf-8-sig")
+    return _clean_dataframe(df)
 
 
 def load_transactions_from_buffer(buffer) -> pd.DataFrame:
     """Load and clean a transaction CSV from a file-like object (e.g. Streamlit upload)."""
-    return _clean_dataframe(pd.read_csv(buffer))
+    df = pd.read_csv(buffer, on_bad_lines="skip", encoding="utf-8-sig")
+    return _clean_dataframe(df)
 
 
 def _clean_dataframe(df: pd.DataFrame) -> pd.DataFrame:
