@@ -5,20 +5,42 @@ A local tool that finds forgotten subscriptions in a bank CSV and reminds you be
 
 ```
 subwatch/
-├── main.py              # thin entry point
-├── user/cli.py          # User Layer
-├── application/service.py  # Application Layer (orchestration)
-├── domain/detector.py   # Domain Layer (pure detection logic)
-├── data/csv_handler.py  # Data Layer (CSV I/O)
+├── main.py                  # CLI entry point
+├── app.py                   # Streamlit web app (new)
+├── README.md
+├── requirements.txt
+├── .gitignore
+├── __init__.py
+├── user/                    # User layer (CLI)
+│   ├── __init__.py
+│   └── cli.py
+├── application/             # Application layer
+│   ├── __init__.py
+│   └── service.py
+├── domain/                  # Domain layer
+│   ├── __init__.py
+│   └── detector.py
+├── data/                    # Data layer
+│   ├── __init__.py
+│   └── csv_handler.py
 └── tests/
+    └── __init__.py
 ```
+
 
 ## Run
 
 ```
 python -m venv venv
-source venv/bin/activate
+source venv/bin/activate   # or venv\Scripts\activate on Windows
 pip install -r requirements.txt
-python3 main.py path/to/transactions.csv
-python3 -m pytest
+
+python main.py --csv path/to/transactions.csv
 ```
+
+
+## Web app
+
+pip install -r requirements.txt
+streamlit run app.py
+
