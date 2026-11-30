@@ -4,7 +4,7 @@ Pure business logic for identifying recurring subscriptions.
 No file I/O, no printing, no external dependencies beyond the standard library
 and light data structures.
 
-Input: list/DataFrame of cleaned transactions
+Input: DataFrame of cleaned transactions
 Output: list of detected subscription candidates
 """
 
@@ -22,6 +22,7 @@ KNOWN_SUBSCRIPTION_KEYWORDS = {
     "chatgpt", "openai", "claude", "anthropic",
     "gym", "planet fitness", "equinox",
     "verizon", "at&t", "t-mobile", "comcast", "xfinity",
+    "norton", "microsoft 365", "xbox", "planet fitness",
 }
 
 # Patterns that are almost never subscriptions
@@ -151,6 +152,19 @@ def detect_recurring(
         # Use the original (most frequent) merchant string for display
         display_name = close["merchant"].mode().iloc[0] if not close["merchant"].mode().empty else merchant_norm
 
+        last_seen_date = dates.max()
+        last_seen_str = last_seen_date.strftime("%Y-%m-%d")
+
+        # Next-charge prediction and cancel-by date
+        next_charge = None
+        cancel_by = None
+        if median_gap and median_gap > 0:
+            next_charge_date = last_seen_date + pd.Timedelta(days=int(median_gap))
+            next_charge = next_charge_date.strftime("%Y-%m-%d")
+            # Cancel-by = 3 days before next charge (common grace window)
+            cancel_by_date = next_charge_date - pd.Timedelta(days=3)
+            cancel_by = cancel_by_date.strftime("%Y-%m-%d")
+
         candidates.append({
             "merchant": display_name,
             "merchant_normalized": merchant_norm,
@@ -159,7 +173,9 @@ def detect_recurring(
             "months_seen": int(months_spanned),
             "median_days_between": int(median_gap) if median_gap else None,
             "cadence": cadence_label,
-            "last_seen": dates.max().strftime("%Y-%m-%d"),
+            "last_seen": last_seen_str,
+            "next_charge": next_charge,
+            "cancel_by": cancel_by,
             "confidence": confidence,
             "known_service": is_known,
         })
