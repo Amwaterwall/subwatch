@@ -11,6 +11,10 @@ from application.service import SubscriptionService
 
 st.set_page_config(page_title="Subwatch", page_icon="💳", layout="wide")
 
+# Session state for clearing the uploader
+if "uploader_key" not in st.session_state:
+    st.session_state.uploader_key = 0
+
 st.title("💳 Subwatch")
 st.caption("Detect recurring subscriptions from bank CSV exports")
 
@@ -25,15 +29,20 @@ with st.sidebar:
         help="How many times a charge must appear to be considered recurring",
     )
     st.markdown("---")
+    if st.button("Clear all files & results", type="secondary"):
+        st.session_state.uploader_key += 1
+        st.rerun()
+    st.markdown("---")
     st.markdown("**Expected CSV columns**")
     st.code("date, amount, merchant (or description)")
 
-# File uploader
+# File uploader (key changes on clear so it resets)
 uploaded_files = st.file_uploader(
     "Drop your bank CSV files here",
     type=["csv"],
     accept_multiple_files=True,
     help="You can upload multiple statement files at once",
+    key=f"uploader_{st.session_state.uploader_key}",
 )
 
 if uploaded_files:
