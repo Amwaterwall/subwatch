@@ -173,6 +173,7 @@ venv.bak/
 .mypy_cache/
 .dmypy.json
 dmypy.json
+watchlist.json
 
 # Pyre type checker
 .pyre/

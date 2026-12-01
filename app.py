@@ -15,8 +15,34 @@ All processing stays local. No data is sent to the internet.
 import streamlit as st
 import pandas as pd
 from datetime import datetime, timedelta
+import json
+from pathlib import Path
 
 from application.service import SubscriptionService
+
+# ---------------------------------------------------------------------------
+# Persistent watchlist helpers
+# The file is local-only and listed in .gitignore.
+# ---------------------------------------------------------------------------
+WATCHLIST_PATH = Path(__file__).parent / "watchlist.json"
+
+
+def load_watchlist() -> list:
+    """Load the watchlist from disk if it exists."""
+    if WATCHLIST_PATH.exists():
+        try:
+            return json.loads(WATCHLIST_PATH.read_text())
+        except (json.JSONDecodeError, OSError):
+            return []
+    return []
+
+
+def save_watchlist(watchlist: list) -> None:
+    """Save the current watchlist to disk."""
+    try:
+        WATCHLIST_PATH.write_text(json.dumps(watchlist, indent=2))
+    except OSError:
+        pass  # fail silently if the file cannot be written
 
 
 # ---------------------------------------------------------------------------
@@ -72,7 +98,8 @@ if "uploader_key" not in st.session_state:
 if "review_status" not in st.session_state:
     st.session_state.review_status = {}
 if "watchlist" not in st.session_state:
-    st.session_state.watchlist = []
+    # Load previously saved watchlist on first run
+    st.session_state.watchlist = load_watchlist()
 
 
 # ---------------------------------------------------------------------------
@@ -99,6 +126,7 @@ with st.sidebar:
         st.session_state.uploader_key += 1
         st.session_state.review_status = {}
         st.session_state.watchlist = []
+        save_watchlist([])          # also clear the saved file
         st.rerun()
     st.markdown("---")
     st.markdown("**Expected CSV columns**")
@@ -176,6 +204,7 @@ if uploaded_files:
                                 st.session_state.review_status[key] = "accepted"
                                 if key not in [w.get("merchant_normalized") for w in st.session_state.watchlist]:
                                     st.session_state.watchlist.append(row.to_dict())
+                                save_watchlist(st.session_state.watchlist)
                                 st.rerun()
                             if r.button("Reject", key=f"rej_{idx}"):
                                 st.session_state.review_status[key] = "rejected"
@@ -183,6 +212,7 @@ if uploaded_files:
                                     w for w in st.session_state.watchlist
                                     if w.get("merchant_normalized") != key
                                 ]
+                                save_watchlist(st.session_state.watchlist)
                                 st.rerun()
 
             # Merge section
@@ -215,6 +245,7 @@ if uploaded_files:
                         k = r.get("merchant_normalized", r["merchant"])
                         st.session_state.review_status[k] = "rejected"
                     st.success(f"Merged {len(selected)} items into '{first_row['merchant']}'")
+                    save_watchlist(st.session_state.watchlist)
                     st.rerun()
 
             # Manual add
@@ -249,6 +280,7 @@ if uploaded_files:
                         "known_service": False,
                     }
                     st.session_state.watchlist.append(manual_entry)
+                    save_watchlist(st.session_state.watchlist)
                     st.success(f"Added '{merchant_name}' to the watchlist")
                     st.rerun()
 
