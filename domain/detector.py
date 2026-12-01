@@ -35,19 +35,37 @@ EXCLUDE_KEYWORDS = {
 }
 
 
+# Common US city / state tokens to drop during normalization
+_CITY_STATE_TOKENS = {
+    "seattle", "wa", "washington", "new", "york", "ny", "ca", "california",
+    "boston", "ma", "massachusetts", "quincy", "brighton", "cambridge",
+    "los", "gatos", "san", "bruno", "francisco", "jose", "cupertino",
+    "redmond", "tempe", "az", "arizona", "bentonville", "ar", "arkansas",
+}
+
+
 def _normalize_merchant(name: str) -> str:
-    """Normalize merchant names so 'AMAZON PRIME*AT86X9G83' becomes 'amazon prime'."""
+    """Normalize merchant names so 'AMAZON PRIME*AT86X9G83 SEATTLE WA' becomes 'amazon prime'.
+
+    Steps:
+    - lowercase
+    - remove reference codes and punctuation
+    - drop short numeric tokens
+    - drop common city/state words
+    """
     if not isinstance(name, str):
         return ""
     s = name.lower()
-    # Remove reference codes, asterisks, and trailing numbers
     s = re.sub(r"\*+[a-z0-9]+", " ", s)
     s = re.sub(r"[^a-z0-9\s]", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
-    # Drop very short trailing tokens that look like codes
+
     parts = s.split()
+    # Drop short trailing numeric codes
     if len(parts) > 1 and len(parts[-1]) <= 3 and parts[-1].isdigit():
         parts = parts[:-1]
+    # Drop city/state tokens
+    parts = [p for p in parts if p not in _CITY_STATE_TOKENS and not (len(p) <= 2 and p.isalpha())]
     return " ".join(parts)
 
 
@@ -63,7 +81,7 @@ def _should_exclude(merchant: str) -> bool:
 
 def detect_recurring(
     transactions: pd.DataFrame,
-    min_occurrences: int = 3,
+    min_occurrences: int = 2,
     amount_tolerance: float = 0.05,
 ) -> list[dict]:
     """

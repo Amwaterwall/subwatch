@@ -6,7 +6,8 @@ Users can:
 - See automatically detected subscription suggestions
 - Accept, reject, or merge those suggestions
 - Manually add any subscription the detector missed
-- Download the confirmed watchlist
+- See a before/after spend summary
+- Download the confirmed watchlist as CSV or .ics calendar
 
 All processing stays local. No data is sent to the internet.
 """
@@ -18,6 +19,46 @@ from datetime import datetime, timedelta
 from application.service import SubscriptionService
 
 
+# ---------------------------------------------------------------------------
+# Helper: generate a simple .ics calendar from the watchlist
+# ---------------------------------------------------------------------------
+def generate_ics(watchlist: list[dict]) -> str:
+    """Create an iCalendar string with one all-day event per subscription on the cancel-by date."""
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Subwatch//EN",
+        "CALSCALE:GREGORIAN",
+    ]
+    for item in watchlist:
+        cancel_by = item.get("cancel_by")
+        if not cancel_by:
+            continue
+        try:
+            dt = datetime.strptime(cancel_by, "%Y-%m-%d")
+            date_str = dt.strftime("%Y%m%d")
+        except ValueError:
+            continue
+
+        merchant = item.get("merchant", "Subscription")
+        amount = item.get("typical_amount", 0)
+        cadence = item.get("cadence", "")
+        next_charge = item.get("next_charge", "N/A")
+        summary = f"Cancel by: {merchant} (${amount:.2f})"
+        description = f"Cancel before the next {cadence} charge on {next_charge}."
+
+        lines.extend([
+            "BEGIN:VEVENT",
+            f"DTSTART;VALUE=DATE:{date_str}",
+            f"DTEND;VALUE=DATE:{date_str}",
+            f"SUMMARY:{summary}",
+            f"DESCRIPTION:{description}",
+            "END:VEVENT",
+        ])
+    lines.append("END:VCALENDAR")
+    return "\n".join(lines)
+
+
 # Page configuration
 st.set_page_config(page_title="Subwatch", page_icon="💳", layout="wide")
 
@@ -27,11 +68,11 @@ st.set_page_config(page_title="Subwatch", page_icon="💳", layout="wide")
 # Refreshing the page clears them (persistent storage is a future feature).
 # ---------------------------------------------------------------------------
 if "uploader_key" not in st.session_state:
-    st.session_state.uploader_key = 0          # used to force the file uploader to reset
+    st.session_state.uploader_key = 0
 if "review_status" not in st.session_state:
-    st.session_state.review_status = {}        # merchant_key -> "accepted" | "rejected"
+    st.session_state.review_status = {}
 if "watchlist" not in st.session_state:
-    st.session_state.watchlist = []            # list of accepted / manually added subscriptions
+    st.session_state.watchlist = []
 
 
 # ---------------------------------------------------------------------------
@@ -46,25 +87,19 @@ st.caption("Detect recurring subscriptions from bank CSV exports")
 # ---------------------------------------------------------------------------
 with st.sidebar:
     st.header("Settings")
-
-    # How many times a charge must appear before it is considered recurring
     min_occurrences = st.slider(
         "Minimum occurrences",
         min_value=2,
         max_value=12,
-        value=3,
+        value=2,
         help="How many times a charge must appear to be considered recurring",
     )
-
     st.markdown("---")
-
-    # Clears uploaded files, review decisions, and the watchlist
     if st.button("Clear all files & results", type="secondary"):
         st.session_state.uploader_key += 1
         st.session_state.review_status = {}
         st.session_state.watchlist = []
         st.rerun()
-
     st.markdown("---")
     st.markdown("**Expected CSV columns**")
     st.code("date, amount, merchant (or description)")
@@ -72,7 +107,6 @@ with st.sidebar:
 
 # ---------------------------------------------------------------------------
 # File uploader
-# Changing the key forces Streamlit to forget previously uploaded files.
 # ---------------------------------------------------------------------------
 uploaded_files = st.file_uploader(
     "Drop your bank CSV files here",
@@ -84,15 +118,13 @@ uploaded_files = st.file_uploader(
 
 
 # ---------------------------------------------------------------------------
-# Main area – only shown after files are uploaded
+# Main area
 # ---------------------------------------------------------------------------
 if uploaded_files:
     st.success(f"Loaded {len(uploaded_files)} file(s)")
-
     service = SubscriptionService()
 
     try:
-        # Run the existing layered pipeline (data → domain)
         with st.spinner("Analyzing transactions..."):
             results = service.detect_from_buffers(
                 buffers=uploaded_files,
@@ -102,29 +134,23 @@ if uploaded_files:
         if results:
             df = pd.DataFrame(results)
 
-            # ----------------------------------------------------------------
             # Summary metrics
-            # ----------------------------------------------------------------
             col1, col2, col3 = st.columns(3)
             col1.metric("Suggestions found", len(results))
             monthly = df["typical_amount"].sum()
             col2.metric("Estimated monthly total", f"${monthly:,.2f}")
             col3.metric("Files processed", len(uploaded_files))
 
-            # ----------------------------------------------------------------
-            # Review section – Accept / Reject each suggestion
-            # ----------------------------------------------------------------
+            # Review section
             st.subheader("Review suggestions")
             st.caption("Accept to add to your watchlist, Reject to dismiss, or Merge similar items.")
 
             for idx, row in df.iterrows():
-                # Unique key for this suggestion
                 key = row.get("merchant_normalized", row["merchant"])
                 status = st.session_state.review_status.get(key, "pending")
 
                 with st.container(border=True):
                     c1, c2, c3 = st.columns([3, 1, 2])
-
                     with c1:
                         known = "✓ known service" if row.get("known_service") else ""
                         st.markdown(
@@ -137,36 +163,29 @@ if uploaded_files:
                                 f"Next charge: {row['next_charge']} · "
                                 f"Cancel by: {row.get('cancel_by', '—')}"
                             )
-
                     with c2:
                         st.caption(f"Last seen: {row.get('last_seen', '—')}")
-
                     with c3:
                         if status == "accepted":
                             st.success("Accepted")
                         elif status == "rejected":
                             st.error("Rejected")
                         else:
-                            # Show Accept / Reject buttons only while still pending
                             a, r = st.columns(2)
                             if a.button("Accept", key=f"acc_{idx}"):
                                 st.session_state.review_status[key] = "accepted"
-                                # Add to watchlist if not already present
                                 if key not in [w.get("merchant_normalized") for w in st.session_state.watchlist]:
                                     st.session_state.watchlist.append(row.to_dict())
                                 st.rerun()
                             if r.button("Reject", key=f"rej_{idx}"):
                                 st.session_state.review_status[key] = "rejected"
-                                # Remove from watchlist if it was previously accepted
                                 st.session_state.watchlist = [
                                     w for w in st.session_state.watchlist
                                     if w.get("merchant_normalized") != key
                                 ]
                                 st.rerun()
 
-            # ----------------------------------------------------------------
-            # Merge section – combine two or more pending suggestions
-            # ----------------------------------------------------------------
+            # Merge section
             pending = [
                 r for _, r in df.iterrows()
                 if st.session_state.review_status.get(
@@ -179,7 +198,6 @@ if uploaded_files:
                 options = [f"{r['merchant']} (${r['typical_amount']:.2f})" for r in pending]
                 selected = st.multiselect("Select two or more to merge into one", options)
                 if st.button("Merge selected") and len(selected) >= 2:
-                    # Keep the first selected item, reject the rest
                     first_label = selected[0]
                     first_row = next(
                         r for r in pending
@@ -199,9 +217,7 @@ if uploaded_files:
                     st.success(f"Merged {len(selected)} items into '{first_row['merchant']}'")
                     st.rerun()
 
-            # ----------------------------------------------------------------
-            # Manual add – for subscriptions the detector missed
-            # ----------------------------------------------------------------
+            # Manual add
             st.markdown("---")
             st.subheader("Add a missed subscription")
             st.caption("Use this if the detector did not find a subscription you know about.")
@@ -215,11 +231,9 @@ if uploaded_files:
                 submitted = st.form_submit_button("Add to watchlist")
 
                 if submitted and merchant_name.strip():
-                    # Simple next-charge / cancel-by calculation
                     gap_days = {"weekly": 7, "monthly": 30, "annual": 365}[cadence]
                     next_charge = last_seen + timedelta(days=gap_days)
                     cancel_by = next_charge - timedelta(days=3)
-
                     manual_entry = {
                         "merchant": merchant_name.strip(),
                         "merchant_normalized": merchant_name.strip().lower(),
@@ -238,22 +252,15 @@ if uploaded_files:
                     st.success(f"Added '{merchant_name}' to the watchlist")
                     st.rerun()
 
-            # ----------------------------------------------------------------
             # Before / after spend summary
-            # ----------------------------------------------------------------
             st.markdown("---")
             st.subheader("Spend summary")
-
-            # "Before" = all detected suggestions
             before_total = df["typical_amount"].sum()
-
-            # "After" = only items currently on the confirmed watchlist
             if st.session_state.watchlist:
                 after_df = pd.DataFrame(st.session_state.watchlist)
                 after_total = after_df["typical_amount"].sum()
             else:
                 after_total = 0.0
-
             savings = before_total - after_total
 
             s1, s2, s3 = st.columns(3)
@@ -261,14 +268,13 @@ if uploaded_files:
             s2.metric("After (watchlist only)", f"${after_total:,.2f}")
             s3.metric("Potential monthly savings", f"${savings:,.2f}", delta=f"-${savings:,.2f}")
 
-            # ----------------------------------------------------------------
-            # Confirmed watchlist
-            # ----------------------------------------------------------------
+            # Confirmed watchlist + downloads
             if st.session_state.watchlist:
                 st.markdown("---")
                 st.subheader("Confirmed watchlist")
                 wl_df = pd.DataFrame(st.session_state.watchlist)
                 st.dataframe(wl_df, use_container_width=True, hide_index=True)
+
                 csv_bytes = wl_df.to_csv(index=False).encode()
                 st.download_button(
                     label="Download watchlist as CSV",
@@ -277,7 +283,15 @@ if uploaded_files:
                     mime="text/csv",
                 )
 
-            # Optional download of every suggestion (reviewed or not)
+                ics_content = generate_ics(st.session_state.watchlist)
+                st.download_button(
+                    label="Download calendar (.ics)",
+                    data=ics_content.encode(),
+                    file_name="subwatch_calendar.ics",
+                    mime="text/calendar",
+                )
+
+            # Full suggestions download
             with st.expander("Download all suggestions (unreviewed)"):
                 csv_all = df.to_csv(index=False).encode()
                 st.download_button(

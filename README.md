@@ -44,3 +44,29 @@ python main.py --csv path/to/transactions.csv
 pip install -r requirements.txt
 streamlit run app.py
 
+
+## Offline evaluation script for Subwatch.
+
+Purpose
+-------
+This script measures how accurate the detector is on the sample data.
+It is only used during development and for the course paper.
+End users of the Streamlit app never run this file.
+
+What it does
+------------
+1. Loads the sample transaction CSV.
+2. Runs the existing detector on it.
+3. Loads a hand-labeled ground-truth file that says which merchants
+   are real subscriptions.
+4. Compares the two lists and prints precision and recall.
+
+How to run
+----------
+From the subwatch folder:
+    python3 tests/evaluate.py
+
+Requirements
+------------
+- The sample CSV and ground_truth.csv must be in tests/sample_data/ and tests/
+- All project dependencies (pandas, etc.) must be installed

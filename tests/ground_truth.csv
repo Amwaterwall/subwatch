@@ -1,0 +1,28 @@
+merchant_normalized,is_subscription,notes
+amazon prime,1,monthly known service
+netflix com,1,monthly known service
+spotify usa new york ny,1,monthly known service
+youtube premium,1,monthly known service
+planet fitness brighton ma,1,monthly gym
+weekly parking app boston ma,1,weekly recurring
+adobe photoshop,1,recurring software
+microsoft 365 family,1,annual software
+norton antivirus,1,annual software
+amazon com seattle wa,0,large one-off amazon purchase
+amazon mktpl,0,one-off marketplace purchases
+paypal pypl payin4,0,installment plan not subscription
+cash rewards statement credit,0,credit not a charge
+starbucks,0,one-off purchase
+wholefds,0,one-off grocery
+uber trip,0,one-off ride
+target,0,one-off purchase
+walmart com,0,one-off purchase
+costco,0,one-off purchase
+apple com bill,0,small one-off or storage
+nytimes digital,1,monthly news
+microsoft xbox game pass,1,monthly gaming
+dropbox plus,1,monthly storage
+icloud storage,1,monthly storage
+github pro,1,monthly developer tool
+notion labs,1,monthly productivity
+adobe creative cloud,1,annual creative suite
