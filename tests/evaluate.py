@@ -1,28 +1,27 @@
 """
-Offline evaluation script for Subwatch.
+Offline evaluation script for Subwatch vs West baseline.
 
 Purpose
 -------
-This script measures how accurate the detector is on the sample data.
+This script measures how accurate the detectors are on the sample data.
 It is only used during development and for the course paper.
 End users of the Streamlit app never run this file.
 
 What it does
 ------------
 1. Loads the sample transaction CSV.
-2. Runs the existing detector on it.
-3. Loads a hand-labeled ground-truth file that says which merchants
-   are real subscriptions.
-4. Compares the two lists and prints precision and recall.
+2. Runs both the Subwatch detector and the West baseline.
+3. Loads a hand-labeled ground-truth file.
+4. Compares both against the ground truth and prints precision and recall.
 
 How to run
 ----------
 From the subwatch folder:
-    python3 tests/evaluate.py
+    python tests/evaluate.py
 
 Requirements
 ------------
-- The sample CSV and ground_truth.csv must be in tests/sample_data/ and tests/
+- The sample CSV and ground_truth.csv must be present
 - All project dependencies (pandas, etc.) must be installed
 """
 
@@ -37,6 +36,7 @@ sys.path.insert(0, str(ROOT))
 
 from data.csv_handler import load_transactions
 from domain.detector import detect_recurring
+from tests.west_baseline import detect_west_baseline
 
 
 # Paths relative to this file
@@ -45,98 +45,88 @@ GROUND_TRUTH_CSV = Path(__file__).parent / "ground_truth.csv"
 
 
 def normalize_for_match(name: str) -> str:
-    """Normalize so ground-truth labels can match the detector's merchant_normalized field.
-
-    The detector already produces a cleaned name. We further simplify both sides
-    so small differences (extra city words, numbers, etc.) do not cause false misses.
-    """
+    """Normalize so ground-truth labels can match detector output."""
     if not isinstance(name, str):
         return ""
     s = name.lower()
-    # Keep only letters and spaces
     s = "".join(c if c.isalpha() or c.isspace() else " " for c in s)
-    # Drop very short tokens that are usually city/state codes
     parts = [p for p in s.split() if len(p) > 2]
     return " ".join(parts)
 
 
-def evaluate(min_occurrences: int = 2) -> None:
-    """Run the detector on the sample data and compute precision / recall."""
+def score(detected_names: set, true_pos: set, true_neg: set) -> dict:
+    """Compute TP / FP / FN / precision / recall for one detector."""
+    tp = detected_names & true_pos
+    fp = detected_names & true_neg
+    fn = true_pos - detected_names
 
-    # ------------------------------------------------------------------
-    # 1. Load sample transactions the same way the app does
-    # ------------------------------------------------------------------
+    precision = len(tp) / (len(tp) + len(fp)) if (len(tp) + len(fp)) > 0 else 0.0
+    recall = len(tp) / (len(tp) + len(fn)) if (len(tp) + len(fn)) > 0 else 0.0
+
+    return {
+        "tp": len(tp),
+        "fp": len(fp),
+        "fn": len(fn),
+        "precision": precision,
+        "recall": recall,
+        "tp_names": sorted(tp),
+        "fp_names": sorted(fp),
+        "fn_names": sorted(fn),
+    }
+
+
+def evaluate() -> None:
+    """Run both detectors and print a side-by-side comparison."""
+
     print(f"Loading sample data from: {SAMPLE_CSV}")
     transactions = load_transactions(SAMPLE_CSV)
     print(f"  {len(transactions)} transactions loaded\n")
 
-    # ------------------------------------------------------------------
-    # 2. Run the detector
-    # ------------------------------------------------------------------
-    print("Running detector...")
-    detected = detect_recurring(transactions, min_occurrences=min_occurrences)
-    detected_names = {normalize_for_match(d["merchant_normalized"]) for d in detected}
-    print(f"  Detector found {len(detected)} candidates\n")
-
-    # ------------------------------------------------------------------
-    # 3. Load ground truth
-    # ------------------------------------------------------------------
     print(f"Loading ground truth from: {GROUND_TRUTH_CSV}")
     truth = pd.read_csv(GROUND_TRUTH_CSV)
     truth["norm"] = truth["merchant_normalized"].apply(normalize_for_match)
 
-    true_positives_set = set(truth.loc[truth["is_subscription"] == 1, "norm"])
-    true_negatives_set = set(truth.loc[truth["is_subscription"] == 0, "norm"])
-    print(f"  {len(true_positives_set)} labeled true subscriptions")
-    print(f"  {len(true_negatives_set)} labeled non-subscriptions\n")
+    true_pos = set(truth.loc[truth["is_subscription"] == 1, "norm"])
+    true_neg = set(truth.loc[truth["is_subscription"] == 0, "norm"])
+    print(f"  {len(true_pos)} labeled true subscriptions")
+    print(f"  {len(true_neg)} labeled non-subscriptions\n")
 
-    # ------------------------------------------------------------------
-    # 4. Compare
-    # ------------------------------------------------------------------
-    # True positives: detector found it AND it is a real subscription
-    tp = detected_names & true_positives_set
+    # Run both detectors
+    print("Running West baseline...")
+    west_raw = detect_west_baseline(transactions)
+    west_names = {normalize_for_match(d["merchant_normalized"]) for d in west_raw}
+    print(f"  Found {len(west_raw)} candidates\n")
 
-    # False positives: detector found it BUT it is NOT a real subscription
-    fp = detected_names & true_negatives_set
+    print("Running Subwatch detector...")
+    sub_raw = detect_recurring(transactions)
+    sub_names = {normalize_for_match(d["merchant_normalized"]) for d in sub_raw}
+    print(f"  Found {len(sub_raw)} candidates\n")
 
-    # False negatives: real subscription that the detector missed
-    fn = true_positives_set - detected_names
+    west = score(west_names, true_pos, true_neg)
+    sub = score(sub_names, true_pos, true_neg)
 
-    # ------------------------------------------------------------------
-    # 5. Calculate precision and recall
-    # ------------------------------------------------------------------
-    precision = len(tp) / (len(tp) + len(fp)) if (len(tp) + len(fp)) > 0 else 0.0
-    recall = len(tp) / (len(tp) + len(fn)) if (len(tp) + len(fn)) > 0 else 0.0
+    # Print comparison table
+    print("=" * 60)
+    print("COMPARISON RESULTS")
+    print("=" * 60)
+    print(f"{'Metric':<22} {'West':>12} {'Subwatch':>12}")
+    print("-" * 60)
+    print(f"{'True positives':<22} {west['tp']:>12} {sub['tp']:>12}")
+    print(f"{'False positives':<22} {west['fp']:>12} {sub['fp']:>12}")
+    print(f"{'False negatives':<22} {west['fn']:>12} {sub['fn']:>12}")
+    print(f"{'Precision':<22} {west['precision']:>11.1%} {sub['precision']:>11.1%}")
+    print(f"{'Recall':<22} {west['recall']:>11.1%} {sub['recall']:>11.1%}")
+    print("=" * 60)
 
-    # ------------------------------------------------------------------
-    # 6. Print results
-    # ------------------------------------------------------------------
-    print("=" * 50)
-    print("EVALUATION RESULTS")
-    print("=" * 50)
-    print(f"True positives  (correctly found): {len(tp)}")
-    print(f"False positives (wrongly found):   {len(fp)}")
-    print(f"False negatives (missed):          {len(fn)}")
-    print()
-    print(f"Precision: {precision:.1%}")
-    print(f"Recall:    {recall:.1%}")
-    print()
+    print("\n--- West baseline ---")
+    print(f"Correctly detected: {west['tp_names']}")
+    print(f"False positives:    {west['fp_names']}")
+    print(f"Missed:             {west['fn_names']}")
 
-    if tp:
-        print("Correctly detected:")
-        for name in sorted(tp):
-            print(f"  + {name}")
-    if fp:
-        print("\nFalse positives:")
-        for name in sorted(fp):
-            print(f"  - {name}")
-    if fn:
-        print("\nMissed (false negatives):")
-        for name in sorted(fn):
-            print(f"  ! {name}")
-
-    print("\nNote: This evaluation is only for development.")
-    print("It is not part of the Streamlit app that users run.")
+    print("\n--- Subwatch ---")
+    print(f"Correctly detected: {sub['tp_names']}")
+    print(f"False positives:    {sub['fp_names']}")
+    print(f"Missed:             {sub['fn_names']}")
 
 
 if __name__ == "__main__":

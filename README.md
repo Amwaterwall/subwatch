@@ -3,39 +3,47 @@ A local tool that finds forgotten subscriptions in a bank CSV and reminds you be
 
 ## Project structure
 
-```
 subwatch/
-├── main.py                  # CLI entry point
-├── app.py                   # Streamlit web app (new)
+├── .gitignore
 ├── README.md
 ├── requirements.txt
-├── .gitignore
-├── __init__.py
-├── user/                    # User layer (CLI)
+├── main.py                  # CLI entry point
+├── app.py                   # Streamlit web app (main UI)
+│
+├── user/                    # User layer
 │   ├── __init__.py
-│   └── cli.py
+│   └── cli.py               # Command-line interface
+│
 ├── application/             # Application layer
 │   ├── __init__.py
-│   └── service.py
-├── domain/                  # Domain layer
+│   └── service.py           # Orchestrates detection & saving
+│
+├── domain/                  # Domain / business logic
 │   ├── __init__.py
-│   └── detector.py
+│   └── detector.py          # Subscription detection rules
+│
 ├── data/                    # Data layer
 │   ├── __init__.py
-│   └── csv_handler.py
-└── tests/
-    └── __init__.py
-```
+│   └── csv_handler.py       # CSV loading & cleaning
+│
+└── tests/                   # Evaluation & sample data
+    ├── __init__.py
+    ├── evaluate.py          # Precision / recall script
+    ├── ground_truth.csv     # Hand-labeled merchants
+    ├── sample_data/
+    │   └── sample_transactions.csv
+    ├── west_baseline.py
 
 
 ## Run
 
 ```
-python -m venv venv
+python3 -m venv venv
 source venv/bin/activate   # or venv\Scripts\activate on Windows
 pip install -r requirements.txt
 
 python main.py --csv path/to/transactions.csv
+# example: python3 main.py --csv tests/sample_data/sample_transactions.csv
 ```
 
 
